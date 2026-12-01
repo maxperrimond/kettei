@@ -1,0 +1,60 @@
+name: release
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  id-token: write # This is required for requesting the JWT
+  contents: write  # This is required for actions/checkout
+  issues: read
+  pull-requests: read
+  code-quality: write
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Init go environment
+        uses: ./.github/actions/init_go
+      - name: Run the unit tests
+        run: make unit-tests
+      - name: Update coverage report
+        uses: ncruces/go-coverage-report@v0
+        with:
+          coverage-file: coverage.out
+          report: false
+          chart: true
+          amend: true
+        continue-on-error: true
+      - name: Upload coverage report
+        uses: actions/upload-code-coverage@v1
+        with:
+          file: coverage.xml
+          language: Go
+          label: code-coverage/gotest
+
+  bump-tag-version:
+    runs-on: ubuntu-latest
+    needs: unit-tests
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - uses: jefflinse/pr-semver-bump@v1.7.4
+        name: Bump and Tag Version
+        id: bump
+        with:
+          mode: bump
+          repo-token: ${{ secrets.GA_ACCESS_TOKEN }}
+          major-label: major release
+          minor-label: minor release
+          patch-label: patch release
+          require-release-notes: true
+          release-notes-prefix: ''
+          release-notes-suffix: ''
+          with-v: true
+    outputs:
+      version: ${{ steps.bump.outputs.version }}

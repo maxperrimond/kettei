@@ -1,0 +1,10 @@
+services:
+  linter-go:
+    image: golangci/golangci-lint:v2.15-alpine
+    working_dir: /app
+    command: [ "golangci-lint", "run", "--timeout=10m", "--color=always" ]
+    volumes:
+      - .:/app
+      - ~/.cache/golangci-lint/:/root/.cache
+    environment:
+      GOFLAGS: "-buildvcs=false"

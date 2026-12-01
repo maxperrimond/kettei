@@ -1,0 +1,12 @@
+name: Init go environment
+description: Init a preconfigured go environment with cache
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Go Build Environment
+      id: setup_go
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: 'go.mod'
+        cache: true

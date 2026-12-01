@@ -1,3 +1,5 @@
+// Package kettei implements Symfony-style voters and decision makers for
+// building attribute-based access control decisions in Go.
 package kettei
 
 import (
@@ -6,8 +8,10 @@ import (
 )
 
 type (
+	// Strategy identifies how a DecisionMaker aggregates its voters' votes into a final access decision.
 	Strategy int
 
+	// DecisionMakerConfig configures a DecisionMaker built with NewDecisionMaker.
 	DecisionMakerConfig struct {
 		Voters                             []Voter
 		Strategy                           Strategy
@@ -15,6 +19,7 @@ type (
 		AllowIfEqualGrantedDeniedDecisions bool
 	}
 
+	// DecisionMaker decides whether access is granted for a set of attributes and a subject, based on its voters.
 	DecisionMaker struct {
 		voters                             []Voter
 		strategy                           Strategy
@@ -22,6 +27,7 @@ type (
 		allowIfEqualGrantedDeniedDecisions bool
 	}
 
+	// Reason explains why a particular Voter voted the way it did for a given attribute.
 	Reason struct {
 		Voter     Voter
 		Attribute string
@@ -29,16 +35,17 @@ type (
 	}
 )
 
+// Voting strategies supported by DecisionMaker.
 const (
 	StrategyAffirmative = iota
 	StrategyConsensus
 	StrategyUnanimous
 )
 
-var (
-	ErrInvalidStrategy = errors.New("invalid strategy")
-)
+// ErrInvalidStrategy is returned by DecisionMaker.Decide when it was built with an unknown Strategy.
+var ErrInvalidStrategy = errors.New("invalid strategy")
 
+// NewDecisionMaker builds a DecisionMaker from the given config.
 func NewDecisionMaker(config DecisionMakerConfig) *DecisionMaker {
 	return &DecisionMaker{
 		voters:                             config.Voters,
@@ -48,6 +55,8 @@ func NewDecisionMaker(config DecisionMakerConfig) *DecisionMaker {
 	}
 }
 
+// NewDefaultDecisionMaker builds a DecisionMaker using the StrategyUnanimous strategy, allowing access when every
+// voter abstains. This covers the most common use case.
 func NewDefaultDecisionMaker(voters ...Voter) *DecisionMaker {
 	return NewDecisionMaker(DecisionMakerConfig{
 		Voters:                     voters,
@@ -56,8 +65,12 @@ func NewDefaultDecisionMaker(voters ...Voter) *DecisionMaker {
 	})
 }
 
-// Decides whether the access is possible or not.
-func (maker *DecisionMaker) Decide(ctx context.Context, attributes []string, subject interface{}) (bool, []*Reason, error) {
+// Decide decides whether the access is possible or not.
+func (maker *DecisionMaker) Decide(
+	ctx context.Context,
+	attributes []string,
+	subject any,
+) (bool, []*Reason, error) {
 	switch maker.strategy {
 	case StrategyAffirmative:
 		return maker.decideAffirmative(ctx, attributes, subject)
@@ -74,7 +87,11 @@ func (maker *DecisionMaker) Decide(ctx context.Context, attributes []string, sub
 //
 // If all voters abstained from voting, the decision will be based on the allowIfAllAbstainDecisions property value
 // (defaults to false).
-func (maker *DecisionMaker) decideAffirmative(ctx context.Context, attributes []string, subject interface{}) (bool, []*Reason, error) {
+func (maker *DecisionMaker) decideAffirmative(
+	ctx context.Context,
+	attributes []string,
+	subject any,
+) (bool, []*Reason, error) {
 	var deny int
 
 	var reasons []*Reason
@@ -92,11 +109,8 @@ func (maker *DecisionMaker) decideAffirmative(ctx context.Context, attributes []
 		case AccessGranted:
 			return true, reasons, nil
 		case AccessDenied:
-
-			deny += 1
-			break
-		default:
-			break
+			deny++
+		case AccessAbstain:
 		}
 	}
 
@@ -117,7 +131,11 @@ func (maker *DecisionMaker) decideAffirmative(ctx context.Context, attributes []
 //
 // If all voters abstained from voting, the decision will be based on the allowIfAllAbstainDecisions property value
 // (defaults to false).
-func (maker *DecisionMaker) decideConsensus(ctx context.Context, attributes []string, subject interface{}) (bool, []*Reason, error) {
+func (maker *DecisionMaker) decideConsensus(
+	ctx context.Context,
+	attributes []string,
+	subject any,
+) (bool, []*Reason, error) {
 	var grant int
 	var deny int
 
@@ -134,13 +152,10 @@ func (maker *DecisionMaker) decideConsensus(ctx context.Context, attributes []st
 
 		switch result {
 		case AccessGranted:
-			grant += 1
-			break
+			grant++
 		case AccessDenied:
-			deny += 1
-			break
-		default:
-			break
+			deny++
+		case AccessAbstain:
 		}
 	}
 
@@ -163,31 +178,29 @@ func (maker *DecisionMaker) decideConsensus(ctx context.Context, attributes []st
 //
 // If all voters abstained from voting, the decision will be based on the allowIfAllAbstainDecisions property value
 // (defaults to false).
-func (maker *DecisionMaker) decideUnanimous(ctx context.Context, attributes []string, subject interface{}) (bool, []*Reason, error) {
+func (maker *DecisionMaker) decideUnanimous(
+	ctx context.Context,
+	attributes []string,
+	subject any,
+) (bool, []*Reason, error) {
 	var grant int
 
 	var reasons []*Reason
 	for _, voter := range maker.voters {
-		for _, attribute := range attributes {
-			result, voterReasons, err := vote(voter, ctx, []string{attribute}, subject)
-			if len(voterReasons) > 0 {
-				reasons = append(reasons, voterReasons...)
-			}
-
-			if err != nil {
-				return false, reasons, err
-			}
-
-			switch result {
-			case AccessGranted:
-				grant += 1
-				break
-			case AccessDenied:
-				return false, reasons, nil
-			default:
-				break
-			}
+		voterGrant, voterReasons, denied, err := unanimousVoterResult(ctx, voter, attributes, subject)
+		if len(voterReasons) > 0 {
+			reasons = append(reasons, voterReasons...)
 		}
+
+		if err != nil {
+			return false, reasons, err
+		}
+
+		if denied {
+			return false, reasons, nil
+		}
+
+		grant += voterGrant
 	}
 
 	if grant > 0 {
@@ -195,4 +208,37 @@ func (maker *DecisionMaker) decideUnanimous(ctx context.Context, attributes []st
 	}
 
 	return maker.allowIfAllAbstainDecisions, reasons, nil
+}
+
+// unanimousVoterResult evaluates a single voter against every attribute, one at a time, so that a denial on any
+// attribute is detected independently of the others.
+func unanimousVoterResult(
+	ctx context.Context,
+	voter Voter,
+	attributes []string,
+	subject any,
+) (int, []*Reason, bool, error) {
+	var grant int
+
+	var reasons []*Reason
+	for _, attribute := range attributes {
+		result, voterReasons, err := vote(voter, ctx, []string{attribute}, subject)
+		if len(voterReasons) > 0 {
+			reasons = append(reasons, voterReasons...)
+		}
+
+		if err != nil {
+			return grant, reasons, false, err
+		}
+
+		switch result {
+		case AccessGranted:
+			grant++
+		case AccessDenied:
+			return grant, reasons, true, nil
+		case AccessAbstain:
+		}
+	}
+
+	return grant, reasons, false, nil
 }

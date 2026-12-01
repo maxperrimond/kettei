@@ -1,0 +1,52 @@
+name: check
+
+on:
+  pull_request:
+    branches:
+      - 'main'
+
+permissions:
+  contents: write
+  code-quality: write
+
+env:
+  GOMAXPROCS: 4
+
+jobs:
+  build-go:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Init go environment
+        uses: ./.github/actions/init_go
+      - name: Build
+        run: make build-go
+
+  linter-go:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Init go environment
+        uses: ./.github/actions/init_go
+
+      - name: Go linter
+        run: make linter-go
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Init go environment
+        uses: ./.github/actions/init_go
+      - name: Run the unit tests
+        run: make unit-tests
+      - name: Upload coverage report
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-code-coverage@v1
+        with:
+          file: coverage.xml
+          language: Go
+          label: code-coverage/gotest

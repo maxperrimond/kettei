@@ -1,0 +1,99 @@
+version: "2"
+
+run:
+  issues-exit-code: 1
+  tests: true
+  concurrency: 4
+
+formatters:
+  enable:
+    - gci
+    - gofmt
+    - gofumpt
+    - goimports
+  settings:
+    gofmt:
+      simplify: true
+  exclusions:
+    generated: lax
+    paths:
+      - .github
+      - .githook
+      - third_party$
+      - builtin$
+      - examples$
+
+linters:
+  default: all
+  disable:
+    - gomodguard
+    - contextcheck
+    - cyclop
+    - depguard
+    - err113
+    - exhaustruct
+    - exhaustruct_v5
+    - dupl # todo: there are a lot of duplicates, we might want to enable this later
+    - forcetypeassert
+    - funlen # we might need to enable this
+    - gochecknoglobals
+    - gochecknoinits
+    - gosmopolitan
+    - ireturn
+    - nlreturn
+    - noinlineerr
+    - nolintlint
+    - perfsprint
+    - testpackage
+    - varnamelen
+    - wsl
+    - wsl_v5
+  settings:
+    goconst:
+      ignore-tests: true
+    exhaustive:
+      check:
+        - switch
+        - mapliteral
+    gocognit:
+      min-complexity: 10
+    gocyclo:
+      min-complexity: 10
+    godox:
+      keywords:
+        - FIXME
+        - BUG
+    misspell:
+      locale: US
+    whitespace:
+      multi-if: false
+      multi-func: false
+    wrapcheck:
+      ignore-sigs:
+        - .Errorf(
+        - errors.New(
+        - errors.Unwrap(
+        - errors.Join(
+        - .Wrap(
+        - .Wrapf(
+        - .WithMessage(
+        - .WithMessagef(
+        - .WithStack(
+        - errtrace.Trace(
+        - .ValidateStructCtx(
+        - serviceerrors.Handle
+        - endtoend.
+    revive:
+      severity: warning
+      rules:
+        - name: package-comments
+          disabled: false
+        - name: exported
+          disabled: false
+        - name: unused-parameter
+          disabled: false
+
+issues:
+  # 0 means unlimited but keep these sane for CI; 0/0 here means "no artificial limit"
+  max-issues-per-linter: 0
+  max-same-issues: 0
